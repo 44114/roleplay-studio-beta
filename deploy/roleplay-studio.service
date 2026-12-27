@@ -1,0 +1,19 @@
+[Unit]
+Description=Roleplay Studio
+Documentation=file:///home/roleplay/roleplay-studio/README.md
+
+[Service]
+Type=simple
+WorkingDirectory=/home/roleplay/roleplay-studio
+ExecStart=/usr/bin/node /home/roleplay/roleplay-studio/server/index.js
+Environment=NODE_ENV=production
+Environment=PORT=38080
+Environment=HOST=0.0.0.0
+Environment=RP_DATA_DIR=/home/roleplay/roleplay-studio/data
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

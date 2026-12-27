@@ -1,0 +1,950 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Login</title>
+    <meta name="description" content="A two-character AI roleplay studio." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <svg class="icon-sprite" aria-hidden="true" focusable="false">
+      <symbol id="icon-arrow-right" viewBox="0 0 24 24">
+        <path d="M4 12h15M13 6l6 6-6 6" />
+      </symbol>
+      <symbol id="icon-upload" viewBox="0 0 24 24">
+        <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+      </symbol>
+      <symbol id="icon-file" viewBox="0 0 24 24">
+        <path d="M7 3h7l5 5v13H7z" />
+        <path d="M14 3v5h5M10 13h5M10 17h5" />
+      </symbol>
+      <symbol id="icon-x" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24">
+        <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+      </symbol>
+      <symbol id="icon-spark" viewBox="0 0 24 24">
+        <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+        <path d="M19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z" />
+      </symbol>
+      <symbol id="icon-stop" viewBox="0 0 24 24">
+        <rect x="7" y="7" width="10" height="10" rx="2" />
+      </symbol>
+      <symbol id="icon-play" viewBox="0 0 24 24">
+        <path d="M8 5l11 7-11 7z" />
+      </symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24">
+        <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" />
+      </symbol>
+      <symbol id="icon-settings" viewBox="0 0 24 24">
+        <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+        <circle cx="15" cy="7" r="2" />
+        <circle cx="9" cy="17" r="2" />
+      </symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24">
+        <path d="M5 12.5l4.2 4.2L19 7" />
+      </symbol>
+      <symbol id="icon-warning" viewBox="0 0 24 24">
+        <path d="M12 4l9 16H3z" />
+        <path d="M12 10v4M12 17.2v.3" />
+      </symbol>
+      <symbol id="icon-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" />
+      </symbol>
+    </svg>
+
+    <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
+      <div class="boot-card">
+        <p class="boot-message" id="boot-message" data-i18n>正在拉开帷幕…</p>
+        <div class="boot-loader" aria-hidden="true"><span></span><span></span><span></span></div>
+        <button class="btn btn-outline boot-retry" id="boot-retry" type="button" hidden data-i18n>重新载入</button>
+      </div>
+    </div>
+
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+
+    <!-- ============================== 初始化 ============================== -->
+    <main id="view-setup" class="view setup-view" hidden>
+      <section class="setup-main" aria-labelledby="setup-heading">
+        <header class="setup-header">
+          <div>
+            <h2 class="setup-title" id="setup-heading" data-i18n>准备好你的剧场</h2>
+          </div>
+          <ol class="step-track" id="setup-steps" aria-label="初始化进度" data-i18n-aria-label>
+            <li data-step="1" class="is-current" aria-current="step">
+              <span class="step-number">01</span><span class="step-name" data-i18n>账户与接口</span>
+            </li>
+            <li data-step="2"><span class="step-number">02</span><span class="step-name" data-i18n>角色 A</span></li>
+            <li data-step="3"><span class="step-number">03</span><span class="step-name" data-i18n>角色 B</span></li>
+            <li data-step="4"><span class="step-number">04</span><span class="step-name" data-i18n>完成</span></li>
+          </ol>
+        </header>
+
+        <form id="setup-form" class="setup-form" novalidate>
+          <section class="form-step" data-step="1">
+            <div class="section-heading">
+              <h3 data-i18n>账户与模型接口</h3>
+              <p data-i18n>这组信息用于保护你的剧场，并连接对话模型。之后可随时在设置中修改。</p>
+            </div>
+
+            <div class="field-grid">
+              <div class="field field--full">
+                <label class="field-label" for="setup-username" data-i18n>用户名</label>
+                <input
+                  id="setup-username"
+                  name="username"
+                  type="text"
+                  autocomplete="username"
+                  maxlength="24"
+                  spellcheck="false"
+                  autocapitalize="none"
+                />
+              </div>
+              <div class="field">
+                <label class="field-label" for="setup-password" data-i18n>密码</label>
+                <div class="input-wrap">
+                  <input
+                    id="setup-password"
+                    name="password"
+                    type="password"
+                    autocomplete="new-password"
+                    maxlength="128"
+                  />
+                  <button
+                    class="reveal-btn"
+                    type="button"
+                    data-reveal-target="setup-password"
+                    aria-label="显示密码"
+                    data-i18n-aria-label
+                  >
+                    <span data-i18n>显示</span>
+                  </button>
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setup-password2" data-i18n>确认密码</label>
+                <input
+                  id="setup-password2"
+                  name="password2"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                />
+              </div>
+
+              <div class="field">
+                <label class="field-label" for="setup-format" data-i18n>API 兼容格式</label>
+                <select id="setup-format" name="format">
+                  <option value="openai">OpenAI Chat Completions</option>
+                  <option value="anthropic">Anthropic Messages</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setup-model" data-i18n>模型名称</label>
+                <div class="input-with-button">
+                  <input
+                    id="setup-model"
+                    name="model"
+                    type="text"
+                    list="setup-model-list"
+                    value="gpt-4o-mini"
+                    spellcheck="false"
+                    autocapitalize="none"
+                    autocomplete="off"
+                  />
+                  <button class="btn btn-small btn-outline" id="setup-fetch-models" type="button">
+                    <span data-i18n>获取模型</span>
+                  </button>
+                </div>
+                <datalist id="setup-model-list"></datalist>
+                <p class="field-hint" id="setup-models-status"></p>
+              </div>
+
+              <div class="field field--full">
+                <label class="field-label" for="setup-endpoint" data-i18n>API 端点</label>
+                <input
+                  id="setup-endpoint"
+                  name="endpoint"
+                  type="url"
+                  spellcheck="false"
+                  autocapitalize="none"
+                  autocomplete="off"
+                />
+                <p class="endpoint-preview" id="setup-endpoint-preview" hidden></p>
+              </div>
+
+              <div class="field field--full">
+                <label class="field-label" for="setup-apikey">API Key</label>
+                <div class="input-wrap">
+                  <input
+                    id="setup-apikey"
+                    name="apiKey"
+                    type="password"
+                    autocomplete="off"
+                    spellcheck="false"
+                    autocapitalize="none"
+                  />
+                  <button
+                    class="reveal-btn"
+                    type="button"
+                    data-reveal-target="setup-apikey"
+                    aria-label="显示 API Key"
+                    data-i18n-aria-label
+                  >
+                    <span data-i18n>显示</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="form-step" data-step="2" hidden>
+            <div class="section-heading">
+              <h3 data-i18n>角色 A 的设定</h3>
+              <p data-i18n>角色 A 会先开口。它的设定越具体，语气与行为就越稳定。</p>
+            </div>
+            <div class="role-panel">
+              <div class="field">
+                <label class="field-label" for="setup-name-A" data-i18n>角色名</label>
+                <input
+                  id="setup-name-A"
+                  type="text"
+                  maxlength="32"
+                  autocomplete="off"
+                />
+              </div>
+              <div
+                class="dropzone"
+                id="setup-zone-A"
+                role="button"
+                tabindex="0"
+                aria-label="上传角色 A 的设定文件"
+                data-i18n-aria-label
+                aria-controls="setup-files-A"
+              >
+                <span class="dropzone-icon" aria-hidden="true">
+                  <svg class="icon"><use href="#icon-upload"></use></svg>
+                </span>
+                <span class="dropzone-text">
+                  <strong data-i18n>拖入设定文件</strong>
+                  <em data-i18n>或点击选择 · 仅支持 .md / .txt · 最多 10 份</em>
+                </span>
+              </div>
+              <input
+                class="visually-hidden"
+                id="setup-files-A"
+                type="file"
+                accept=".md,.txt,text/markdown,text/plain"
+                multiple
+              />
+              <div class="file-toolbar">
+                <span id="setup-file-count-A" dir="ltr">0 / 10</span>
+                <span id="setup-file-chars-A">0 字</span>
+              </div>
+              <ul class="file-list" id="setup-file-list-A" aria-live="polite"></ul>
+              <p class="form-error form-error--inline" id="setup-file-error-A" role="alert" hidden></p>
+            </div>
+          </section>
+
+          <section class="form-step" data-step="3" hidden>
+            <div class="section-heading">
+              <h3 data-i18n>角色 B 的设定</h3>
+              <p data-i18n>角色 B 会接住角色 A 的话。给它独立、完整的设定，让对戏更有张力。</p>
+            </div>
+            <div class="role-panel">
+              <div class="field">
+                <label class="field-label" for="setup-name-B" data-i18n>角色名</label>
+                <input
+                  id="setup-name-B"
+                  type="text"
+                  maxlength="32"
+                  autocomplete="off"
+                />
+              </div>
+              <div
+                class="dropzone"
+                id="setup-zone-B"
+                role="button"
+                tabindex="0"
+                aria-label="上传角色 B 的设定文件"
+                data-i18n-aria-label
+                aria-controls="setup-files-B"
+              >
+                <span class="dropzone-icon" aria-hidden="true">
+                  <svg class="icon"><use href="#icon-upload"></use></svg>
+                </span>
+                <span class="dropzone-text">
+                  <strong data-i18n>拖入设定文件</strong>
+                  <em data-i18n>或点击选择 · 仅支持 .md / .txt · 最多 10 份</em>
+                </span>
+              </div>
+              <input
+                class="visually-hidden"
+                id="setup-files-B"
+                type="file"
+                accept=".md,.txt,text/markdown,text/plain"
+                multiple
+              />
+              <div class="file-toolbar">
+                <span id="setup-file-count-B" dir="ltr">0 / 10</span>
+                <span id="setup-file-chars-B">0 字</span>
+              </div>
+              <ul class="file-list" id="setup-file-list-B" aria-live="polite"></ul>
+              <p class="form-error form-error--inline" id="setup-file-error-B" role="alert" hidden></p>
+            </div>
+          </section>
+
+          <section class="form-step" data-step="4" hidden>
+            <div class="section-heading">
+              <h3 data-i18n>检查并完成初始化</h3>
+              <p data-i18n>确认下面的配置无误。初始化完成后会自动登录，并进入你的剧场面板。</p>
+            </div>
+            <div class="review-grid" id="setup-review"></div>
+            <div class="review-note">
+              <svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>
+              <p data-i18n>
+                对话开始后，每轮会依次调用角色 A 与角色 B 各一次。1000 轮约产生 2000 次模型调用，
+                开始前请确认 API 额度。账号、接口与角色设定可随时在「接口与设定」里修改。
+              </p>
+            </div>
+          </section>
+
+          <p class="form-error" id="setup-error" role="alert" hidden></p>
+
+          <footer class="setup-actions">
+            <button class="btn btn-ghost" id="setup-prev" type="button" data-i18n>返回上一步</button>
+            <div class="setup-actions__right">
+              <button class="btn btn-primary" id="setup-next" type="button">
+                <span data-i18n>下一步</span>
+                <svg class="icon" aria-hidden="true"><use href="#icon-arrow-right"></use></svg>
+              </button>
+              <button class="btn btn-primary" id="setup-submit" type="submit" hidden>
+                <span id="setup-submit-label" data-i18n>完成初始化</span>
+                <svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>
+              </button>
+            </div>
+          </footer>
+        </form>
+      </section>
+    </main>
+
+    <!-- ============================== 登录 ============================== -->
+    <main id="view-login" class="view login-view" hidden>
+      <div class="login-panel">
+        <h1 class="login-title">Login</h1>
+        <form id="login-form" novalidate>
+          <div class="login-field">
+            <label for="login-username">Username</label>
+            <input
+              id="login-username"
+              name="username"
+              type="text"
+              autocomplete="username"
+              maxlength="64"
+              spellcheck="false"
+              autocapitalize="none"
+            />
+          </div>
+          <div class="login-field">
+            <label for="login-password">Password</label>
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              maxlength="512"
+            />
+          </div>
+          <label class="login-remember">
+            <input id="login-remember" name="remember" type="checkbox" checked />
+            <span>Remember me</span>
+          </label>
+          <button class="login-submit" id="login-submit" type="submit">Login</button>
+        </form>
+        <p class="login-live" id="login-status" role="status" aria-live="polite" aria-atomic="true"></p>
+      </div>
+    </main>
+
+    <!-- ============================== 工作台 ============================== -->
+    <div id="view-app" class="view app-view" hidden>
+      <header class="topbar">
+        <div class="topbar__actions">
+          <button
+            class="topbar-btn"
+            id="app-open-settings"
+            type="button"
+            aria-label="接口与设定"
+            data-i18n-aria-label
+          >
+            <svg class="icon" aria-hidden="true"><use href="#icon-settings"></use></svg>
+            <span data-i18n>接口与设定</span>
+          </button>
+          <span class="user-chip">
+            <span class="user-avatar" id="user-avatar" aria-hidden="true">M</span>
+            <span class="user-name" id="user-name"></span>
+          </span>
+          <button class="topbar-btn topbar-btn--quiet" id="logout-btn" type="button" data-i18n>退出</button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <aside class="control-panel" aria-label="对话控制" data-i18n-aria-label>
+          <section class="new-scene">
+            <h2 data-i18n>开启一场新对话</h2>
+
+            <div class="field">
+              <label class="field-label" for="rounds" data-i18n>对话轮数</label>
+              <div class="number-wrap">
+                <input
+                  id="rounds"
+                  type="number"
+                  min="1"
+                  max="10000"
+                  step="1"
+                  value="1000"
+                  inputmode="numeric"
+                  autocomplete="off"
+                />
+                <span class="number-unit" data-i18n>轮</span>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row">
+                <label class="field-label" for="scenario" data-i18n>场景与开场</label>
+                <span class="char-count" id="scenario-count" dir="ltr">0 / 6000</span>
+              </div>
+              <textarea
+                id="scenario"
+                rows="5"
+                maxlength="6000"
+              ></textarea>
+            </div>
+
+            <details class="advanced">
+              <summary data-i18n>高级设置</summary>
+              <div class="advanced-body">
+                <div class="field-grid field-grid--compact">
+                  <div class="field">
+                    <label class="field-label" for="temperature" data-i18n>创意度</label>
+                    <input
+                      id="temperature"
+                      type="number"
+                      min="0"
+                      max="2"
+                      step="0.1"
+                      value="0.9"
+                      inputmode="decimal"
+                    />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="max-tokens" data-i18n>单条回复上限</label>
+                    <div class="number-wrap number-wrap--small">
+                      <input
+                        id="max-tokens"
+                        type="number"
+                        min="64"
+                        max="8192"
+                        step="1"
+                        value="800"
+                        inputmode="numeric"
+                      />
+                      <span class="number-unit">tokens</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="context-messages" data-i18n>上下文窗口</label>
+                  <div class="number-wrap number-wrap--small">
+                    <input
+                      id="context-messages"
+                      type="number"
+                      min="8"
+                      max="200"
+                      step="1"
+                      value="40"
+                        inputmode="numeric"
+                      />
+                    <span class="number-unit" data-i18n>条发言</span>
+                  </div>
+                </div>
+                <label class="check-row">
+                  <input id="memory-summary" type="checkbox" checked />
+                  <span>
+                    <strong data-i18n>长期记忆摘要</strong>
+                  </span>
+                </label>
+              </div>
+            </details>
+
+            <p class="form-error" id="start-error" role="alert" hidden></p>
+
+            <button class="btn btn-primary btn-block btn-start" id="start-btn" type="button">
+              <span id="start-btn-label" data-i18n>开始对话</span>
+              <svg class="icon" aria-hidden="true"><use href="#icon-arrow-right"></use></svg>
+            </button>
+            <p class="start-hint" id="start-hint"></p>
+          </section>
+
+          <section class="history-section" aria-labelledby="history-heading">
+            <header class="history-head">
+              <h3 id="history-heading" data-i18n>往期剧本</h3>
+              <span class="count-badge" id="history-count" dir="ltr">0</span>
+            </header>
+            <ul class="history-list" id="history-list"></ul>
+            <p class="history-empty" id="history-empty" hidden data-i18n>还没有剧本。写下场景，开始第一场对话吧。</p>
+          </section>
+
+          <footer class="panel-foot">
+            <div>
+              <span class="panel-foot__label" data-i18n>当前接口</span>
+              <p id="api-summary">—</p>
+            </div>
+            <button class="text-btn" id="edit-api-link" type="button" data-i18n>修改</button>
+          </footer>
+        </aside>
+
+        <main class="stage" id="stage">
+          <section class="stage-empty" id="stage-empty">
+            <div class="stage-empty__inner">
+              <h2 data-i18n>好戏尚未开场</h2>
+              <p data-i18n>在左侧写下场景与开场，设置轮数，然后让两个角色开口。</p>
+            </div>
+          </section>
+
+          <section class="stage-loading" id="stage-loading" hidden aria-live="polite">
+            <span class="spinner" aria-hidden="true"></span>
+            <p data-i18n>正在翻开剧本…</p>
+          </section>
+
+          <section class="stage-job" id="stage-job" hidden aria-labelledby="job-title">
+            <header class="stage-head">
+              <div class="stage-head__titles">
+                <p class="eyebrow"><span id="job-date"></span> · <span data-i18n>对话记录</span></p>
+                <h2 id="job-title" data-i18n>角色对话</h2>
+                <p class="stage-meta" id="job-meta"></p>
+              </div>
+              <span class="status-pill" id="job-status">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span id="job-status-text" data-i18n>生成中</span>
+              </span>
+            </header>
+
+            <div class="progress-row">
+              <div class="progress" role="progressbar" aria-label="对话进度" data-i18n-aria-label aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
+                <div class="progress-fill" id="progress-fill"></div>
+              </div>
+              <span class="progress-label" id="progress-label">0 / 0 轮</span>
+            </div>
+
+            <div class="transcript-wrap">
+              <div
+                class="transcript"
+                id="transcript"
+                tabindex="0"
+                role="log"
+                aria-label="对话记录"
+                data-i18n-aria-label
+                aria-live="polite"
+              >
+                <div class="scene-card" id="scene-card">
+                  <span class="scene-card__label" data-i18n>场景</span>
+                  <p id="scene-text"></p>
+                </div>
+                <div class="messages" id="messages"></div>
+              </div>
+              <button class="jump-bottom" id="jump-bottom" type="button" hidden>
+                <span data-i18n>回到最新</span>
+                <svg class="icon" aria-hidden="true"><use href="#icon-arrow-right"></use></svg>
+              </button>
+            </div>
+
+            <div class="activity-line" id="activity-line" aria-live="polite"></div>
+
+            <footer class="stage-foot">
+              <div class="stage-actions">
+                <button class="btn btn-soft btn-soft--danger" id="stop-btn" type="button" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#icon-stop"></use></svg>
+                  <span id="stop-btn-label" data-i18n>停止生成</span>
+                </button>
+                <button class="btn btn-primary" id="resume-btn" type="button" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>
+                  <span id="resume-btn-label" data-i18n>继续生成</span>
+                </button>
+              </div>
+              <div class="export-group" aria-label="导出对话" data-i18n-aria-label>
+                <span class="export-label">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg>
+                  <span data-i18n>导出</span>
+                </span>
+                <a class="export-link" id="export-md" href="#" download>Markdown</a>
+                <a class="export-link" id="export-txt" href="#" download>TXT</a>
+                <a class="export-link" id="export-json" href="#" download>JSON</a>
+              </div>
+            </footer>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- ============================== 设置弹窗 ============================== -->
+    <dialog id="settings-dialog" class="modal settings-dialog" aria-labelledby="settings-title">
+      <div class="modal-shell">
+        <header class="modal-head">
+          <div>
+            <h2 id="settings-title" data-i18n>接口与设定</h2>
+          </div>
+          <button class="icon-btn" id="settings-close" type="button" aria-label="关闭设置" data-i18n-aria-label>
+            <svg class="icon" aria-hidden="true"><use href="#icon-x"></use></svg>
+          </button>
+        </header>
+
+        <nav class="settings-tabs" role="tablist" aria-label="设置分类" data-i18n-aria-label>
+          <button
+            class="settings-tab is-active"
+            id="settings-tab-api"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="settings-panel-api"
+            data-tab="api"
+            data-i18n
+          >
+            模型接口
+          </button>
+          <button
+            class="settings-tab"
+            id="settings-tab-characters"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="settings-panel-characters"
+            tabindex="-1"
+            data-tab="characters"
+            data-i18n
+          >
+            角色设定
+          </button>
+          <button
+            class="settings-tab"
+            id="settings-tab-account"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="settings-panel-account"
+            tabindex="-1"
+            data-tab="account"
+            data-i18n
+          >
+            账号安全
+          </button>
+        </nav>
+
+        <div class="modal-body">
+          <section
+            class="settings-panel"
+            id="settings-panel-api"
+            role="tabpanel"
+            aria-labelledby="settings-tab-api"
+            data-panel="api"
+          >
+            <p class="settings-note" data-i18n>
+              保存后立即用于之后的对话请求。API Key 不会回显；留空表示保留当前密钥。
+              正在进行中的对话会从下一次调用起使用新接口。
+            </p>
+            <form id="settings-api-form" novalidate>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field-label" for="settings-format" data-i18n>API 兼容格式</label>
+                  <select id="settings-format">
+                    <option value="openai">OpenAI Chat Completions</option>
+                    <option value="anthropic">Anthropic Messages</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="settings-model" data-i18n>模型名称</label>
+                  <div class="input-with-button">
+                    <input
+                      id="settings-model"
+                      type="text"
+                      list="settings-model-list"
+                      spellcheck="false"
+                      autocapitalize="none"
+                      autocomplete="off"
+                    />
+                    <button class="btn btn-small btn-outline" id="settings-fetch-models" type="button">
+                      <span data-i18n>获取模型</span>
+                    </button>
+                  </div>
+                  <datalist id="settings-model-list"></datalist>
+                  <p class="field-hint" id="settings-models-status"></p>
+                </div>
+                <div class="field field--full">
+                  <label class="field-label" for="settings-endpoint" data-i18n>API 端点</label>
+                  <input
+                    id="settings-endpoint"
+                    type="url"
+                    spellcheck="false"
+                    autocapitalize="none"
+                    autocomplete="off"
+                  />
+                  <p class="endpoint-preview" id="settings-endpoint-preview" hidden></p>
+                </div>
+                <div class="field field--full">
+                  <label class="field-label" for="settings-apikey">API Key</label>
+                  <div class="input-wrap">
+                    <input
+                      id="settings-apikey"
+                      type="password"
+                      autocomplete="off"
+                      spellcheck="false"
+                      autocapitalize="none"
+                    />
+                    <button
+                      class="reveal-btn"
+                      type="button"
+                      data-reveal-target="settings-apikey"
+                      aria-label="显示 API Key"
+                      data-i18n-aria-label
+                      data-i18n
+                    >
+                      显示
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <p class="form-error" id="settings-api-error" role="alert" hidden></p>
+              <div class="modal-actions">
+                <button class="btn btn-primary" id="settings-save-api" type="submit" data-i18n>保存接口设置</button>
+              </div>
+            </form>
+          </section>
+
+          <section
+            class="settings-panel"
+            id="settings-panel-characters"
+            role="tabpanel"
+            aria-labelledby="settings-tab-characters"
+            data-panel="characters"
+            hidden
+          >
+            <p class="settings-note" data-i18n>
+              只修改角色名时，原有设定文件会保留。若重新选择文件，将整体替换该角色的全部文件（至少 1 份、最多 10 份）。
+              修改后的角色设定用于之后新建的对话；已保存的剧本继续沿用原来的角色设定。
+            </p>
+            <form id="settings-characters-form" novalidate>
+              <div class="settings-roles">
+                <section class="settings-role" aria-labelledby="settings-role-A-title">
+                  <header class="settings-role__head">
+                    <span class="role-badge role-badge--a">A</span>
+                    <h3 id="settings-role-A-title" data-i18n>角色 A</h3>
+                  </header>
+                  <div class="field">
+                    <label class="field-label" for="settings-name-A" data-i18n>角色名</label>
+                    <input id="settings-name-A" type="text" maxlength="32" autocomplete="off" />
+                  </div>
+                  <div class="current-files">
+                    <p class="field-label" data-i18n>当前设定文件</p>
+                    <ul class="current-file-list" id="settings-current-files-A"></ul>
+                  </div>
+                  <div
+                    class="dropzone dropzone--compact"
+                    id="settings-zone-A"
+                    role="button"
+                    tabindex="0"
+                    aria-label="选择替换角色 A 的设定文件"
+                    data-i18n-aria-label
+                    aria-controls="settings-files-A"
+                  >
+                    <span class="dropzone-icon" aria-hidden="true">
+                      <svg class="icon"><use href="#icon-upload"></use></svg>
+                    </span>
+                    <span class="dropzone-text">
+                      <strong data-i18n>选择新文件以整体替换</strong>
+                      <em data-i18n>拖入，或点击选择 · 仅支持 .md / .txt · 最多 10 份</em>
+                    </span>
+                  </div>
+                  <input
+                    class="visually-hidden"
+                    id="settings-files-A"
+                    type="file"
+                    accept=".md,.txt,text/markdown,text/plain"
+                    multiple
+                  />
+                  <div class="file-toolbar">
+                    <span id="settings-file-count-A" dir="ltr">0 / 10</span>
+                    <span id="settings-file-chars-A">0 字</span>
+                  </div>
+                  <p class="field-hint" id="settings-replace-note-A"></p>
+                  <ul class="file-list" id="settings-file-list-A" aria-live="polite"></ul>
+                  <p class="form-error form-error--inline" id="settings-file-error-A" role="alert" hidden></p>
+                </section>
+
+                <section class="settings-role" aria-labelledby="settings-role-B-title">
+                  <header class="settings-role__head">
+                    <span class="role-badge role-badge--b">B</span>
+                    <h3 id="settings-role-B-title" data-i18n>角色 B</h3>
+                  </header>
+                  <div class="field">
+                    <label class="field-label" for="settings-name-B" data-i18n>角色名</label>
+                    <input id="settings-name-B" type="text" maxlength="32" autocomplete="off" />
+                  </div>
+                  <div class="current-files">
+                    <p class="field-label" data-i18n>当前设定文件</p>
+                    <ul class="current-file-list" id="settings-current-files-B"></ul>
+                  </div>
+                  <div
+                    class="dropzone dropzone--compact"
+                    id="settings-zone-B"
+                    role="button"
+                    tabindex="0"
+                    aria-label="选择替换角色 B 的设定文件"
+                    data-i18n-aria-label
+                    aria-controls="settings-files-B"
+                  >
+                    <span class="dropzone-icon" aria-hidden="true">
+                      <svg class="icon"><use href="#icon-upload"></use></svg>
+                    </span>
+                    <span class="dropzone-text">
+                      <strong data-i18n>选择新文件以整体替换</strong>
+                      <em data-i18n>拖入，或点击选择 · 仅支持 .md / .txt · 最多 10 份</em>
+                    </span>
+                  </div>
+                  <input
+                    class="visually-hidden"
+                    id="settings-files-B"
+                    type="file"
+                    accept=".md,.txt,text/markdown,text/plain"
+                    multiple
+                  />
+                  <div class="file-toolbar">
+                    <span id="settings-file-count-B" dir="ltr">0 / 10</span>
+                    <span id="settings-file-chars-B">0 字</span>
+                  </div>
+                  <p class="field-hint" id="settings-replace-note-B"></p>
+                  <ul class="file-list" id="settings-file-list-B" aria-live="polite"></ul>
+                  <p class="form-error form-error--inline" id="settings-file-error-B" role="alert" hidden></p>
+                </section>
+              </div>
+              <p class="form-error" id="settings-characters-error" role="alert" hidden></p>
+              <div class="modal-actions">
+                <button class="btn btn-primary" id="settings-save-characters" type="submit" data-i18n>
+                  保存角色设定
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section
+            class="settings-panel"
+            id="settings-panel-account"
+            role="tabpanel"
+            aria-labelledby="settings-tab-account"
+            data-panel="account"
+            hidden
+          >
+            <p class="account-line">
+              <span data-i18n>当前账号：</span><strong id="settings-username">—</strong>
+              <span class="account-id">username</span>
+            </p>
+            <form id="settings-username-form" novalidate>
+              <div class="field-grid field-grid--account">
+                <div class="field">
+                  <label class="field-label" for="settings-new-username" data-i18n>新用户名</label>
+                  <input
+                    id="settings-new-username"
+                    type="text"
+                    autocomplete="username"
+                    maxlength="24"
+                    spellcheck="false"
+                    autocapitalize="none"
+                  />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="settings-username-password" data-i18n>当前密码</label>
+                  <input
+                    id="settings-username-password"
+                    type="password"
+                    autocomplete="current-password"
+                    maxlength="512"
+                  />
+                </div>
+              </div>
+              <p class="settings-note" data-i18n>
+                更改后，后续登录请使用新用户名；密码保持不变，当前会话保持登录。
+              </p>
+              <p class="form-error" id="settings-username-error" role="alert" hidden></p>
+              <div class="modal-actions">
+                <button class="btn btn-primary" id="settings-save-username" type="submit" data-i18n>
+                  更新用户名
+                </button>
+              </div>
+            </form>
+            <hr class="settings-divider" aria-hidden="true" />
+            <form id="settings-password-form" novalidate>
+              <div class="field-grid field-grid--account">
+                <div class="field field--full">
+                  <label class="field-label" for="settings-current-password" data-i18n>当前密码</label>
+                  <input
+                    id="settings-current-password"
+                    type="password"
+                    autocomplete="current-password"
+                    maxlength="512"
+                  />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="settings-new-password" data-i18n>新密码</label>
+                  <input
+                    id="settings-new-password"
+                    type="password"
+                    autocomplete="new-password"
+                    maxlength="128"
+                  />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="settings-confirm-password" data-i18n>确认新密码</label>
+                  <input
+                    id="settings-confirm-password"
+                    type="password"
+                    autocomplete="new-password"
+                    maxlength="128"
+                  />
+                </div>
+              </div>
+              <p class="settings-note" data-i18n>
+                修改密码后，其他已登录的浏览器会话会失效；当前会话会保持登录。
+              </p>
+              <p class="form-error" id="settings-password-error" role="alert" hidden></p>
+              <div class="modal-actions">
+                <button class="btn btn-primary" id="settings-save-password" type="submit" data-i18n>
+                  更新密码
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="confirm-dialog" class="modal confirm-dialog" aria-labelledby="confirm-title">
+      <div class="confirm-shell">
+        <h2 id="confirm-title" data-i18n>确认操作</h2>
+        <p id="confirm-message"></p>
+        <div class="confirm-actions">
+          <button class="btn btn-ghost" id="confirm-cancel" type="button" data-i18n>取消</button>
+          <button class="btn btn-danger" id="confirm-ok" type="button" data-i18n>删除</button>
+        </div>
+      </div>
+    </dialog>
+
+    <noscript>
+      <div class="noscript-note">This application requires JavaScript. Please enable it and reload.</div>
+    </noscript>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
