@@ -327,5 +327,9 @@
   "对话 ID：{id}": "ID de conversación: {id}",
   "导出时间：{time}": "Hora de exportación: {time}",
   "（尚无发言）": "(Nadie ha hablado todavía)",
-  "自定义…": "Personalizado…"
+  "自定义…": "Personalizado…",
+  "上下文窗口需为 1024 到 2000000 之间的整数。": "La ventana de contexto debe ser un número entero entre 1024 y 2000000.",
+  "上下文窗口过小，无法为回复留出空间；请增大上下文窗口或降低单条回复上限。": "La ventana de contexto es demasiado pequeña para dejar espacio a la respuesta; aumenta la ventana de contexto o reduce el máximo de tokens por respuesta.",
+  "上下文窗口不足：角色设定、场景和系统指令已超出预算，请增大上下文窗口、减少设定文件或降低单条回复上限。": "Ventana de contexto insuficiente: los ajustes de los personajes, la escena y las instrucciones del sistema superan el presupuesto. Aumenta la ventana de contexto, reduce los archivos de ajustes o baja el máximo de tokens por respuesta.",
+  "开启长期记忆后，当上下文达到约 70% 时会自动压缩较早的对话。": "Con la memoria a largo plazo activada, el diálogo más antiguo se comprime automáticamente cuando el contexto alcanza aproximadamente el 70 %."
 }

@@ -1,4 +1,11 @@
 import { ApiError } from './util.js';
+import {
+  CONTEXT_WINDOW_DEFAULT,
+  CONTEXT_WINDOW_MAX,
+  CONTEXT_WINDOW_MIN,
+  MIN_INPUT_BUDGET_TOKENS,
+  inputTokenBudget,
+} from './tokens.js';
 
 export const API_FORMATS = ['openai', 'anthropic'];
 export const MAX_FILES_PER_CHARACTER = 10;
@@ -7,12 +14,11 @@ export const MAX_SCENARIO_CHARS = 6_000;
 export const MIN_ROUNDS = 1;
 export const MAX_ROUNDS = 10_000;
 export const DEFAULT_ROUNDS = 1000;
-export const MEMORY_BATCH = 20;
 
 export const DEFAULT_ADVANCED = Object.freeze({
   temperature: 0.9,
   maxTokens: 800,
-  contextMessages: 40,
+  contextWindow: CONTEXT_WINDOW_DEFAULT,
   memory: true,
 });
 
@@ -273,17 +279,24 @@ export function validateAdvanced(input) {
     out.maxTokens = maxTokens;
   }
 
-  const contextMessages = toFiniteNumber(input.contextMessages, '上下文窗口');
-  if (contextMessages !== null) {
-    if (!Number.isInteger(contextMessages) || contextMessages < 8 || contextMessages > 200) {
-      fail('上下文窗口需为 8 到 200 之间的整数。');
+  const contextWindow = toFiniteNumber(input.contextWindow, '上下文窗口');
+  if (contextWindow !== null) {
+    if (
+      !Number.isInteger(contextWindow) ||
+      contextWindow < CONTEXT_WINDOW_MIN ||
+      contextWindow > CONTEXT_WINDOW_MAX
+    ) {
+      fail('上下文窗口需为 1024 到 2000000 之间的整数。');
     }
-    out.contextMessages = contextMessages;
+    out.contextWindow = contextWindow;
   }
 
   if (input.memory !== undefined) {
     if (typeof input.memory !== 'boolean') fail('长期记忆开关必须是布尔值。');
     out.memory = input.memory;
+  }
+  if (inputTokenBudget(out.contextWindow, out.maxTokens) < MIN_INPUT_BUDGET_TOKENS) {
+    fail('上下文窗口过小，无法为回复留出空间；请增大上下文窗口或降低单条回复上限。');
   }
   return out;
 }

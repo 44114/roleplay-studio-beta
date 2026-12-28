@@ -463,17 +463,17 @@
                   <select id="context-preset" aria-controls="context-custom-wrap"></select>
                   <div class="number-wrap number-wrap--small context-custom" id="context-custom-wrap" hidden>
                     <input
-                      id="context-messages"
+                      id="context-window"
                       type="number"
-                      min="8"
-                      max="200"
+                      min="1024"
+                      max="2000000"
                       step="1"
-                      value="40"
+                      value="32768"
                       inputmode="numeric"
                       aria-label="上下文窗口"
                       data-i18n-aria-label="上下文窗口"
                     />
-                    <span class="number-unit" data-i18n>条发言</span>
+                    <span class="number-unit">tokens</span>
                   </div>
                 </div>
                 <label class="check-row">
@@ -482,6 +482,7 @@
                     <strong data-i18n>长期记忆摘要</strong>
                   </span>
                 </label>
+                <p class="field-hint" data-i18n>开启长期记忆后，当上下文达到约 70% 时会自动压缩较早的对话。</p>
               </div>
             </details>
 

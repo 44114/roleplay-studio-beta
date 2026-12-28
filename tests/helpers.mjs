@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { estimatePromptTokens } from '../server/tokens.js';
 
 export const TEST_KEY = 'sk-test-mock-key-123456';
 export const ALT_TEST_KEY = 'sk-test-mock-key-alt-654321';
@@ -172,6 +173,8 @@ export async function startMockProvider() {
         summary,
         model: body.model,
         roles: Array.isArray(rawMessages) ? rawMessages.map((m) => m.role) : null,
+        estimatedInputTokens: estimatePromptTokens(system, rawMessages || []),
+        maxTokens: body.max_tokens,
       };
       state.requests.push(requestRecord);
 

@@ -327,5 +327,9 @@
   "对话 ID：{id}": "Conversation ID: {id}",
   "导出时间：{time}": "Export time: {time}",
   "（尚无发言）": "(No one has spoken yet)",
-  "自定义…": "Custom…"
+  "自定义…": "Custom…",
+  "上下文窗口需为 1024 到 2000000 之间的整数。": "The context window must be an integer between 1024 and 2000000.",
+  "上下文窗口过小，无法为回复留出空间；请增大上下文窗口或降低单条回复上限。": "The context window is too small to leave room for the reply; increase the context window or lower the max reply tokens.",
+  "上下文窗口不足：角色设定、场景和系统指令已超出预算，请增大上下文窗口、减少设定文件或降低单条回复上限。": "Context window exceeded: the character settings, scenario, and system instructions are over budget. Increase the context window, reduce setting files, or lower the max reply tokens.",
+  "开启长期记忆后，当上下文达到约 70% 时会自动压缩较早的对话。": "When long-term memory is on, earlier dialogue is compressed automatically when the context reaches about 70%."
 }

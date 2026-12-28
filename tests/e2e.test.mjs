@@ -220,7 +220,7 @@ test('Roleplay Studio 完整流程', { timeout: 120_000 }, async (t) => {
         body: {
           rounds: 2,
           scenario: openAiScenario,
-          advanced: { temperature: 0.8, maxTokens: 320, contextMessages: 8, memory: false },
+          advanced: { temperature: 0.8, maxTokens: 320, contextWindow: 8192, memory: false },
         },
       });
       assert.equal(start.status, 201);
@@ -234,6 +234,7 @@ test('Roleplay Studio 完整流程', { timeout: 120_000 }, async (t) => {
         ['林夏', '沈砚'],
       );
       assert.equal(job.settings.temperature, 0.8);
+      assert.equal(job.settings.contextWindow, 8192);
       assert.equal(job.settings.memory, false);
 
       const events = await collectSse(app.baseUrl, `/api/jobs/${job.id}/events`, cookie);
@@ -598,7 +599,7 @@ test('Roleplay Studio 完整流程', { timeout: 120_000 }, async (t) => {
       assert.equal(res.data.settings.characters[1].name, '沈砚之');
     });
 
-    await t.test('Anthropic Messages：40 条发言并触发长期记忆摘要', async () => {
+    await t.test('Anthropic Messages：按 70% token 预算自动压缩长期记忆', async () => {
       mock.state.resetStats();
       mock.state.failDialogue = false;
       mock.state.failSummary = false;
@@ -609,7 +610,7 @@ test('Roleplay Studio 完整流程', { timeout: 120_000 }, async (t) => {
         body: {
           rounds: 20,
           scenario: '下雪的清晨，两人在即将关闭的车站告别。',
-          advanced: { temperature: 1.2, maxTokens: 600, contextMessages: 8, memory: true },
+          advanced: { temperature: 1.2, maxTokens: 64, contextWindow: 2048, memory: true },
         },
       });
       assert.equal(start.status, 201);
@@ -625,18 +626,24 @@ test('Roleplay Studio 完整流程', { timeout: 120_000 }, async (t) => {
       assert.equal(job.status, 'completed');
       assert.equal(job.messages.length, 40);
       assert.equal(job.settings.memory, true);
-      assert.equal(job.settings.contextMessages, 8);
+      assert.equal(job.settings.contextWindow, 2048);
       assert.equal(job.messages[1].name, '沈砚之');
-      assert.equal(job.usage.calls, 41);
-      assert.equal(job.usage.inputTokens, 41 * 13);
-      assert.equal(job.usage.outputTokens, 41 * 9);
-      assert.equal(job.memory.through, 20);
-      assert.match(job.memory.summary, /第 1 版长期记忆/);
+      const summaryCalls = mock.state.summaryCalls;
+      assert.ok(summaryCalls >= 1, '上下文达到预算后应自动压缩');
+      assert.equal(job.usage.calls, 40 + summaryCalls);
+      assert.equal(job.usage.inputTokens, (40 + summaryCalls) * 13);
+      assert.equal(job.usage.outputTokens, (40 + summaryCalls) * 9);
+      assert.ok(job.memory.through > 0);
+      assert.ok(job.memory.through < 40);
+      assert.match(job.memory.summary, /第 \d+ 版长期记忆/);
 
       assert.equal(mock.state.dialogueCalls, 40);
-      assert.equal(mock.state.summaryCalls, 1);
-      assert.equal(mock.state.requests.length, 41);
+      assert.equal(mock.state.requests.length, 40 + summaryCalls);
       assert.ok(mock.state.requests.every((request) => request.format === 'anthropic'));
+      assert.ok(
+        mock.state.requests.every((request) => request.estimatedInputTokens <= 1433),
+        '每次请求的估算输入 token 不应超过 2048 * 70%',
+      );
       const summaryRequest = mock.state.requests.find((request) => request.summary);
       assert.ok(summaryRequest);
       assert.deepEqual(summaryRequest.roles, ['user']);

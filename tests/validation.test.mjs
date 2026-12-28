@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_ADVANCED,
-  MEMORY_BATCH,
   resolveEndpoint,
   resolveModelsEndpoint,
   validateAdvanced,
@@ -18,9 +17,19 @@ import {
 import {
   buildCharacterSystemPrompt,
   buildDialogueMessages,
+  chooseSummaryEnd,
   cleanMemorySummary,
   cleanModelReply,
+  findCompressionCut,
 } from '../server/jobs.js';
+import {
+  CONTEXT_BUDGET_RATIO,
+  CONTEXT_WINDOW_DEFAULT,
+  estimateTokens,
+  estimateWireMessagesTokens,
+  inputTokenBudget,
+  promptTokenBudget,
+} from '../server/tokens.js';
 import { sessionCookie } from '../server/util.js';
 import { detectLocale } from '../public/i18n.js';
 
@@ -40,18 +49,24 @@ test('轮数默认值、场景与高级设置的校验', () => {
   assert.deepEqual(validateAdvanced(undefined), DEFAULT_ADVANCED);
   assert.deepEqual(validateAdvanced({}), DEFAULT_ADVANCED);
   assert.deepEqual(
-    validateAdvanced({ temperature: 1.234, maxTokens: 1200, contextMessages: 24, memory: false }),
-    { temperature: 1.23, maxTokens: 1200, contextMessages: 24, memory: false },
+    validateAdvanced({ temperature: 1.234, maxTokens: 1200, contextWindow: 8192, memory: false }),
+    { temperature: 1.23, maxTokens: 1200, contextWindow: 8192, memory: false },
   );
   assert.throws(() => validateAdvanced({ temperature: 2.5 }), /0 到 2/);
   assert.throws(() => validateAdvanced({ maxTokens: 10 }), /64 到 8192/);
-  assert.throws(() => validateAdvanced({ contextMessages: 7 }), /8 到 200/);
+  assert.throws(() => validateAdvanced({ contextWindow: 1023 }), /1024 到 2000000/);
+  assert.throws(() => validateAdvanced({ contextWindow: 2000001 }), /1024 到 2000000/);
+  assert.throws(
+    () => validateAdvanced({ contextWindow: 1024, maxTokens: 800 }),
+    /上下文窗口过小/,
+  );
+  assert.equal(validateAdvanced({ contextWindow: 1024, maxTokens: 64 }).contextWindow, 1024);
   assert.throws(() => validateAdvanced({ memory: 'yes' }), /布尔值/);
 
   const input = validateJobInput({ scenario: '场景', rounds: 5, advanced: { memory: false } });
   assert.equal(input.rounds, 5);
   assert.equal(input.advanced.memory, false);
-  assert.equal(input.advanced.contextMessages, DEFAULT_ADVANCED.contextMessages);
+  assert.equal(input.advanced.contextWindow, DEFAULT_ADVANCED.contextWindow);
 });
 
 test('账户、密码与 API 配置的校验', () => {
@@ -238,7 +253,7 @@ function promptFixture(overrides = {}) {
   }));
   const job = {
     scenario: '雨夜旧书店',
-    settings: { ...DEFAULT_ADVANCED, contextMessages: 8, memory: true },
+    settings: { ...DEFAULT_ADVANCED, memory: true },
     messages,
     memory: { summary: '摘要：此前两人在车站告别。', through: 2 },
     characters: [
@@ -255,9 +270,8 @@ test('对话消息从当前角色视角构造，严格交替且不会丢掉未�
   const speakerA = job.characters[0];
   const speakerB = job.characters[1];
 
-  // 对于角色 A：自己的话是 assistant，对方的话是 user。
-  // 当前 memory.through=2, idealStart=4, 因此必须从第 3 句（index 2）开始，
-  // 否则第 3、4 句既不在摘要中又不在窗口里。
+  // 对于角色 A：自己的话是 assistant，对方的话是 user。memory.through=2，
+  // 因此尚未被摘要的历史从第 3 句（index 2）开始。
   const messages = buildDialogueMessages(job, speakerA, speakerB);
   assert.equal(messages[0].role, 'user');
   assert.equal(messages[messages.length - 1].role, 'user');
@@ -265,7 +279,7 @@ test('对话消息从当前角色视角构造，严格交替且不会丢掉未�
     assert.equal(messages[i].role, i % 2 === 0 ? 'user' : 'assistant');
     assert.ok(messages[i].content.trim().length > 0);
   }
-  // 窗口从角色 A 自己的上一句开始，因此开头会补一条 user 引导；自己的话是 assistant。
+  // 角色 A 自己的上一句是 assistant，因此开头会补一条 user 引导。
   assert.match(messages[0].content, /此前已经发生的对话/);
   assert.ok(messages.some((m) => m.role === 'assistant' && m.content.includes('第3句')));
   assert.ok(messages.some((m) => m.role === 'user' && m.content.includes('【沈砚】') && m.content.includes('第4句')));
@@ -273,10 +287,10 @@ test('对话消息从当前角色视角构造，严格交替且不会丢掉未�
   assert.ok(!messages.some((m) => m.content.includes('第1句')));
   assert.ok(!messages.some((m) => m.content.includes('第2句')));
 
-  const memoryOff = promptFixture({ settings: { ...DEFAULT_ADVANCED, contextMessages: 8, memory: false } });
+  const memoryOff = promptFixture({ settings: { ...DEFAULT_ADVANCED, memory: false } });
   const offMessages = buildDialogueMessages(memoryOff, speakerA, speakerB);
-  assert.ok(offMessages.some((m) => m.content.includes('第5句')));
-  assert.ok(!offMessages.some((m) => m.content.includes('第3句')));
+  assert.ok(offMessages.some((m) => m.content.includes('第1句')));
+  assert.ok(offMessages.some((m) => m.content.includes('第12句')));
 
   const firstTurnJob = promptFixture({ messages: [], memory: { summary: '', through: 0 } });
   const first = buildDialogueMessages(firstTurnJob, speakerB, speakerA);
@@ -290,6 +304,40 @@ test('对话消息从当前角色视角构造，严格交替且不会丢掉未�
   assert.match(fullPrompt, /长期记忆/);
   assert.match(fullPrompt, /摘要：此前两人在车站告别/);
   assert.ok(!fullPrompt.includes('B 的设定'));
+});
+
+test('token 预算裁剪历史并保持严格交替', () => {
+  const longMessages = Array.from({ length: 20 }, (_, i) => ({
+    seq: i + 1,
+    round: Math.floor(i / 2) + 1,
+    speaker: i % 2 === 0 ? 'A' : 'B',
+    name: i % 2 === 0 ? '林夏' : '沈砚',
+    content: `第${i + 1}句：${'雨'.repeat(120)}`,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  }));
+  const job = promptFixture({
+    messages: longMessages,
+    memory: { summary: '旧摘要', through: 0 },
+    settings: { ...DEFAULT_ADVANCED, contextWindow: 4096, maxTokens: 256, memory: true },
+  });
+  const speakerA = job.characters[0];
+  const speakerB = job.characters[1];
+  const built = buildDialogueMessages(job, speakerA, speakerB, { start: 0, tokenBudget: 600 });
+  assert.ok(built.length > 0);
+  assert.ok(estimateWireMessagesTokens(built) <= 600);
+  assert.equal(built[0].role, 'user');
+  assert.equal(built[built.length - 1].role, 'user');
+  for (let i = 0; i < built.length; i += 1) {
+    assert.equal(built[i].role, i % 2 === 0 ? 'user' : 'assistant');
+  }
+  assert.ok(built.some((m) => m.content.includes('第20句')));
+  assert.ok(!built.some((m) => m.content.includes('第1句')));
+  assert.match(built[built.length - 1].content, /现在轮到你——「林夏」——发言/);
+
+  const cut = findCompressionCut(job, 600);
+  assert.ok(cut > 0 && cut <= 19);
+  const end = chooseSummaryEnd(job, cut, 2000);
+  assert.ok(end > 0 && end <= cut);
 });
 
 test('模型回复清理与长期记忆清理', () => {
@@ -307,10 +355,17 @@ test('模型回复清理与长期记忆清理', () => {
   assert.equal(cleanMemorySummary('```\n两人约定再见。\n```'), '两人约定再见。');
 });
 
-test('摘要间隔常量与默认设置保持一致', () => {
-  assert.equal(MEMORY_BATCH, 20);
-  assert.equal(DEFAULT_ADVANCED.contextMessages, 40);
+test('70% token 预算与默认设置保持一致', () => {
+  assert.equal(CONTEXT_BUDGET_RATIO, 0.7);
+  assert.equal(DEFAULT_ADVANCED.contextWindow, CONTEXT_WINDOW_DEFAULT);
+  assert.equal(DEFAULT_ADVANCED.contextWindow, 32768);
   assert.equal(DEFAULT_ADVANCED.memory, true);
+  assert.equal(promptTokenBudget(DEFAULT_ADVANCED), 22937);
+  assert.equal(inputTokenBudget(100000, 1000), 70000);
+  assert.equal(inputTokenBudget(4096, 800), 2867);
+  assert.equal(inputTokenBudget(4096, 4000), 0);
+  assert.equal(estimateTokens('雨夜旧书店'), 6);
+  assert.equal(estimateTokens('hello'), 2);
 });
 
 test('会话 Cookie：记住登录 30 天，未记住时为浏览器会话 Cookie', () => {

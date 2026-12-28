@@ -37,7 +37,23 @@ const MAX_SCENARIO_CHARS = 6_000;
 const MIN_ROUNDS = 1;
 const MAX_ROUNDS = 10_000;
 const MAX_ROUNDS_TEXT = '10000';
-const CONTEXT_PRESETS = Object.freeze([8, 16, 32, 40, 64, 100, 128, 200]);
+const CONTEXT_PRESETS = Object.freeze([
+  4096,
+  8192,
+  16384,
+  32768,
+  65536,
+  131072,
+  200000,
+  262144,
+  1048576,
+]);
+const CONTEXT_WINDOW_MIN = 1024;
+const CONTEXT_WINDOW_MAX = 2_000_000;
+const CONTEXT_WINDOW_DEFAULT = 32768;
+const CONTEXT_BUDGET_RATIO = 0.7;
+const CONTEXT_SAFETY_TOKENS = 256;
+const MIN_INPUT_BUDGET_TOKENS = 256;
 const USERNAME_RE = /^[\p{L}\p{N}_.-]{2,24}$/u;
 const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const REDUCED_MOTION = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -548,7 +564,7 @@ async function enterApp() {
   $('temperature').value = '0.9';
   $('max-tokens').value = '800';
   renderContextWindowOptions();
-  setContextWindowValue('40');
+  setContextWindowValue(String(CONTEXT_WINDOW_DEFAULT));
   $('memory-summary').checked = true;
   hideError($('start-error'));
   clearInvalid($('rounds'));
@@ -556,7 +572,7 @@ async function enterApp() {
   clearInvalid($('temperature'));
   clearInvalid($('max-tokens'));
   clearInvalid($('context-preset'));
-  clearInvalid($('context-messages'));
+  clearInvalid($('context-window'));
   $('activity-line').replaceChildren();
   $('messages').replaceChildren();
   $('scene-text').textContent = '';
@@ -1448,6 +1464,22 @@ function showStartError(message, field = null) {
   showFormError($('start-error'), message, field, { focus: Boolean(field) });
 }
 
+function contextWindowLabel(value) {
+  const labels = new Map([
+    [4096, '4K'],
+    [8192, '8K'],
+    [16384, '16K'],
+    [32768, '32K'],
+    [65536, '64K'],
+    [131072, '128K'],
+    [200000, '200K'],
+    [262144, '256K'],
+    [1048576, '1M'],
+  ]);
+  const numeric = Number(value);
+  return labels.get(numeric) ?? formatNumber(numeric);
+}
+
 function renderContextWindowOptions() {
   const select = $('context-preset');
   if (!select) return;
@@ -1455,7 +1487,7 @@ function renderContextWindowOptions() {
   const options = CONTEXT_PRESETS.map((value) => {
     const option = document.createElement('option');
     option.value = String(value);
-    option.textContent = t('{count} 条发言', { count: value });
+    option.textContent = `${contextWindowLabel(value)} tokens`;
     return option;
   });
   const custom = document.createElement('option');
@@ -1471,12 +1503,14 @@ function renderContextWindowOptions() {
 function setContextWindowValue(value) {
   const select = $('context-preset');
   const customWrap = $('context-custom-wrap');
-  const customInput = $('context-messages');
+  const customInput = $('context-window');
   if (!select || !customWrap || !customInput) return;
   const numeric = Number(value);
   const isPreset = CONTEXT_PRESETS.includes(numeric);
   select.value = isPreset ? String(numeric) : 'custom';
-  customInput.value = Number.isFinite(numeric) ? String(numeric) : '40';
+  customInput.value = Number.isFinite(numeric)
+    ? String(numeric)
+    : String(CONTEXT_WINDOW_DEFAULT);
   customWrap.hidden = isPreset;
 }
 
@@ -1486,10 +1520,10 @@ function handleContextPresetChange() {
   const isCustom = select.value === 'custom';
   $('context-custom-wrap').hidden = !isCustom;
   clearInvalid(select);
-  clearInvalid($('context-messages'));
+  clearInvalid($('context-window'));
   hideError($('start-error'));
-  if (!isCustom) $('context-messages').value = select.value;
-  if (isCustom) $('context-messages').focus();
+  if (!isCustom) $('context-window').value = select.value;
+  if (isCustom) $('context-window').focus();
 }
 
 function readDialogueForm() {
@@ -1498,7 +1532,7 @@ function readDialogueForm() {
   clearInvalid($('temperature'));
   clearInvalid($('max-tokens'));
   clearInvalid($('context-preset'));
-  clearInvalid($('context-messages'));
+  clearInvalid($('context-window'));
   hideError($('start-error'));
 
   const roundsRaw = $('rounds').value.trim();
@@ -1532,12 +1566,30 @@ function readDialogueForm() {
     return null;
   }
   const contextPreset = $('context-preset').value;
-  const contextField = contextPreset === 'custom' ? $('context-messages') : $('context-preset');
-  const contextMessages = contextPreset === 'custom'
-    ? Number($('context-messages').value)
+  const contextField = contextPreset === 'custom' ? $('context-window') : $('context-preset');
+  const contextWindow = contextPreset === 'custom'
+    ? Number($('context-window').value)
     : Number(contextPreset);
-  if (!Number.isInteger(contextMessages) || contextMessages < 8 || contextMessages > 200) {
-    showStartError(t('上下文窗口需为 8 到 200 之间的整数。'), contextField);
+  if (
+    !Number.isInteger(contextWindow) ||
+    contextWindow < CONTEXT_WINDOW_MIN ||
+    contextWindow > CONTEXT_WINDOW_MAX
+  ) {
+    showStartError(t('上下文窗口需为 1024 到 2000000 之间的整数。'), contextField);
+    return null;
+  }
+  const inputBudget = Math.max(
+    0,
+    Math.min(
+      Math.floor(contextWindow * CONTEXT_BUDGET_RATIO),
+      contextWindow - maxTokens - CONTEXT_SAFETY_TOKENS,
+    ),
+  );
+  if (inputBudget < MIN_INPUT_BUDGET_TOKENS) {
+    showStartError(
+      t('上下文窗口过小，无法为回复留出空间；请增大上下文窗口或降低单条回复上限。'),
+      contextField,
+    );
     return null;
   }
 
@@ -1547,7 +1599,7 @@ function readDialogueForm() {
     advanced: {
       temperature: Math.round(temperature * 100) / 100,
       maxTokens,
-      contextMessages,
+      contextWindow,
       memory: $('memory-summary').checked,
     },
   };

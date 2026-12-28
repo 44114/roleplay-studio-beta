@@ -1,11 +1,28 @@
 import { randomBytes } from 'node:crypto';
 import { ApiError, nowIso, sleep } from './util.js';
 import { callModel } from './providers.js';
-import { DEFAULT_ADVANCED, MEMORY_BATCH } from './validation.js';
+import { DEFAULT_ADVANCED } from './validation.js';
+import {
+  COMPRESSION_KEEP_RATIO,
+  CONTEXT_WINDOW_DEFAULT,
+  CONTEXT_WINDOW_MAX,
+  CONTEXT_WINDOW_MIN,
+  REQUEST_OVERHEAD_TOKENS,
+  estimateMessageTokens,
+  estimatePromptTokens,
+  estimateTokens,
+  estimateWireMessagesTokens,
+  inputTokenBudget,
+  promptTokenBudget,
+  summaryTokenLimit,
+} from './tokens.js';
 
 export const TERMINAL_STATUSES = new Set(['completed', 'paused', 'cancelled']);
 const MAX_REPLY_CHARS = 12_000;
 const MAX_SUMMARY_CHARS = 10_000;
+const MAX_COMPRESSION_PASSES = 8;
+const PROMPT_TOO_LARGE_MESSAGE =
+  '上下文窗口不足：角色设定、场景和系统指令已超出预算，请增大上下文窗口、减少设定文件或降低单条回复上限。';
 
 function newJobId() {
   return `job_${Date.now().toString(36)}_${randomBytes(4).toString('hex')}`;
@@ -16,6 +33,15 @@ function mergeRounds(counts) {
 }
 
 function normalizeLoadedJob(raw) {
+  const settings = { ...DEFAULT_ADVANCED, ...(raw.settings || {}) };
+  if (
+    !Number.isInteger(settings.contextWindow) ||
+    settings.contextWindow < CONTEXT_WINDOW_MIN ||
+    settings.contextWindow > CONTEXT_WINDOW_MAX
+  ) {
+    settings.contextWindow = CONTEXT_WINDOW_DEFAULT;
+  }
+  delete settings.contextMessages;
   const job = {
     id: String(raw.id),
     createdAt: raw.createdAt || nowIso(),
@@ -25,7 +51,7 @@ function normalizeLoadedJob(raw) {
     pauseReason: typeof raw.pauseReason === 'string' ? raw.pauseReason : null,
     rounds: raw.rounds,
     scenario: raw.scenario,
-    settings: { ...DEFAULT_ADVANCED, ...(raw.settings || {}) },
+    settings,
     messages: Array.isArray(raw.messages) ? raw.messages : [],
     characters: Array.isArray(raw.characters) ? raw.characters : [],
     api: raw.api || {},
@@ -99,19 +125,16 @@ export function buildCharacterSystemPrompt(job, speaker, other) {
  * instruction asks for the next reply. Consecutive same-role messages are
  * merged so strict APIs (Anthropic) always see a valid alternation.
  */
-export function buildDialogueMessages(job, speaker, other) {
-  const all = job.messages;
-  const idealStart = Math.max(0, all.length - job.settings.contextMessages);
-  // When memory is enabled, never drop messages that have not yet been folded
-  // into the long-term summary.
-  const start = job.settings.memory ? Math.min(idealStart, job.memory.through) : idealStart;
-  const recent = all.slice(start);
-
-  const mapped = recent.map((message) =>
-    message.speaker === speaker.id
-      ? { role: 'assistant', content: message.content }
-      : { role: 'user', content: `【${message.name}】\n${message.content}` },
-  );
+function buildDialogueMessagesFrom(job, speaker, other, recent, lastContentOverride = null) {
+  const mapped = recent.map((message, index) => {
+    const content =
+      index === recent.length - 1 && lastContentOverride !== null
+        ? lastContentOverride
+        : message.content;
+    return message.speaker === speaker.id
+      ? { role: 'assistant', content }
+      : { role: 'user', content: `【${message.name}】\n${content}` };
+  });
   const merged = [];
   for (const message of mapped) {
     const last = merged[merged.length - 1];
@@ -139,6 +162,59 @@ export function buildDialogueMessages(job, speaker, other) {
   if (last.role === 'user') last.content += `\n\n${instruction}`;
   else merged.push({ role: 'user', content: instruction });
   return merged;
+}
+
+export function buildDialogueMessages(job, speaker, other, options = {}) {
+  const all = job.messages;
+  const defaultStart = job.settings.memory ? job.memory.through : 0;
+  const requestedStart = Number.isInteger(options.start) ? options.start : defaultStart;
+  const start = Math.max(0, Math.min(all.length, requestedStart));
+  const budget = Number.isFinite(options.tokenBudget) ? options.tokenBudget : null;
+
+  if (budget === null || budget <= 0) {
+    return buildDialogueMessagesFrom(job, speaker, other, all.slice(start));
+  }
+  if (start >= all.length) {
+    return buildDialogueMessagesFrom(job, speaker, other, []);
+  }
+
+  // Pick a suffix of the unsummarized history first, then verify the exact
+  // wire representation. This keeps the hot path linear for long transcripts.
+  let candidateStart = all.length;
+  let used = 0;
+  for (let i = all.length - 1; i >= start; i -= 1) {
+    const cost = estimateMessageTokens(all[i].content, all[i].name) + 8;
+    if (candidateStart < all.length && used + cost > budget) break;
+    used += cost;
+    candidateStart = i;
+  }
+
+  let built = buildDialogueMessagesFrom(job, speaker, other, all.slice(candidateStart));
+  while (estimateWireMessagesTokens(built) > budget && candidateStart < all.length - 1) {
+    candidateStart += 1;
+    built = buildDialogueMessagesFrom(job, speaker, other, all.slice(candidateStart));
+  }
+  if (estimateWireMessagesTokens(built) <= budget) return built;
+
+  // Only the newest message remains. Keep its tail so the latest context is
+  // preserved, trimming it only enough to fit the hard token budget.
+  const newest = all[all.length - 1];
+  const chars = Array.from(newest.content);
+  let lo = 0;
+  let hi = chars.length;
+  let best = null;
+  while (lo <= hi) {
+    const keep = Math.floor((lo + hi) / 2);
+    const content = chars.slice(chars.length - keep).join('');
+    const candidate = buildDialogueMessagesFrom(job, speaker, other, [newest], content);
+    if (estimateWireMessagesTokens(candidate) <= budget) {
+      best = candidate;
+      lo = keep + 1;
+    } else {
+      hi = keep - 1;
+    }
+  }
+  return best ?? buildDialogueMessagesFrom(job, speaker, other, [newest], '');
 }
 
 function stripCodeFence(text) {
@@ -207,6 +283,86 @@ export function cleanMemorySummary(text) {
     if (!stripped) break;
   }
   return out.slice(0, MAX_SUMMARY_CHARS).trim();
+}
+
+export function summarySystemPrompt() {
+  return [
+    '你是一名严谨的剧本记录员，负责为一场双人角色扮演维护“长期记忆”。',
+    '请把【已有长期记忆】与【新增对话】合并成一份更新后的完整记忆，供两位角色在后续演出中参考。',
+    '要求：',
+    '- 只记录已经发生的事实：关键事件、地点变化、关系进展、承诺与约定、秘密与误会、未解决的悬念、重要物品及情绪走向。',
+    '- 使用第三人称与简体中文，用角色名指代人物；不要编造、猜测、评价或续写剧情。',
+    '- 保留已有记忆中仍然有效的信息，删除已被推翻或已解决且不再重要的内容。',
+    '- 输出 1–3 段或若干短条目，控制在 700 字以内；不要写“好的”或任何标题。',
+  ].join('\n');
+}
+
+export function summaryUserPrompt(job, end) {
+  const chunk = job.messages.slice(job.memory.through, end);
+  const transcript = chunk.map((message) => `${message.name}：${message.content}`).join('\n\n');
+  return [
+    `【场景】\n${job.scenario}`,
+    `【角色】\n${job.characters.map((character) => character.name).join('、')}`,
+    `【已有长期记忆】\n${job.memory.summary || '（暂无）'}`,
+    `【新增对话】\n${transcript}`,
+    '请输出合并后的完整长期记忆。',
+  ].join('\n\n');
+}
+
+/**
+ * Choose where to split the unsummarized transcript for compression. Older
+ * messages are folded into memory; recent messages are kept for the live
+ * prompt. Keeping roughly half of the available history budget gives the next
+ * replies some headroom before another compression pass is needed.
+ */
+export function findCompressionCut(job, availableHistoryTokens) {
+  const start = job.settings.memory ? job.memory.through : 0;
+  const messages = job.messages;
+  if (start >= messages.length) return start;
+  const keepTarget = Math.max(
+    0,
+    Math.floor(Math.max(0, availableHistoryTokens) * COMPRESSION_KEEP_RATIO),
+  );
+  let cut = messages.length;
+  let used = 0;
+  for (let i = messages.length - 1; i >= start; i -= 1) {
+    const cost = estimateMessageTokens(messages[i].content, messages[i].name) + 8;
+    if (cut < messages.length && used + cost > keepTarget) break;
+    used += cost;
+    cut = i;
+  }
+  return cut;
+}
+
+/**
+ * Pick the largest old-message batch that still fits the summary request's
+ * own input budget.
+ */
+export function chooseSummaryEnd(job, cut, summaryBudget) {
+  const start = Math.max(0, job.memory.through);
+  const limit = Math.min(cut, job.messages.length - 1);
+  if (limit <= start) return start;
+  const system = summarySystemPrompt();
+  const baseUser = summaryUserPrompt(job, start);
+  let used = estimateTokens(system) + estimateTokens(baseUser) + REQUEST_OVERHEAD_TOKENS;
+  let end = start;
+  while (end < limit) {
+    const message = job.messages[end];
+    const lineTokens = estimateTokens(`${message.name}：${message.content}`) + 2;
+    if (used + lineTokens > summaryBudget) break;
+    used += lineTokens;
+    end += 1;
+  }
+  while (end > start) {
+    const user = summaryUserPrompt(job, end);
+    if (
+      estimatePromptTokens(system, [{ role: 'user', content: user }]) <= summaryBudget
+    ) {
+      break;
+    }
+    end -= 1;
+  }
+  return end;
 }
 
 export class JobManager {
@@ -586,12 +742,32 @@ export class JobManager {
       if (!speaker || !other) throw new Error('角色设定缺失，无法继续生成。');
       const round = Math.floor(job.messages.length / 2) + 1;
       const api = this.store.runtimeApi();
+      const budget = promptTokenBudget(job.settings);
+      if (budget <= 0) throw new Error(PROMPT_TOO_LARGE_MESSAGE);
 
       job.activity = `${speaker.name} 正在思考…`;
       this._emitStatus(job);
 
+      if (job.settings.memory) {
+        job = await this._compressContext(job, speaker, other, api);
+        if (job.cancelRequested) {
+          await this._finish(job, 'cancelled', null);
+          return;
+        }
+        job.activity = `${speaker.name} 正在思考…`;
+        this._emitStatus(job);
+      }
+
       const system = buildCharacterSystemPrompt(job, speaker, other);
-      const messages = buildDialogueMessages(job, speaker, other);
+      const historyBudget = budget - estimateTokens(system) - REQUEST_OVERHEAD_TOKENS;
+      if (historyBudget <= 0) throw new Error(PROMPT_TOO_LARGE_MESSAGE);
+      const messages = buildDialogueMessages(job, speaker, other, {
+        start: job.settings.memory ? job.memory.through : 0,
+        tokenBudget: historyBudget,
+      });
+      if (estimatePromptTokens(system, messages) > budget) {
+        throw new Error(PROMPT_TOO_LARGE_MESSAGE);
+      }
       const result = await callModel({
         ...api,
         system,
@@ -629,68 +805,74 @@ export class JobManager {
         await this._finish(job, 'completed', null);
         return;
       }
-
-      if (job.settings.memory) {
-        const idealStart = Math.max(0, job.messages.length - job.settings.contextMessages);
-        if (idealStart - job.memory.through >= MEMORY_BATCH) {
-          job.activity = '正在整理长期记忆…';
-          this._emitStatus(job);
-          try {
-            const summaryResult = await this._summarize(job, idealStart, api, job._abort?.signal);
-            if (job.cancelRequested) {
-              await this._finish(job, 'cancelled', null);
-              return;
-            }
-            job.memory.summary = summaryResult.text;
-            job.memory.through = idealStart;
-            job.usage.calls += 1;
-            job.usage.inputTokens += summaryResult.usage.inputTokens;
-            job.usage.outputTokens += summaryResult.usage.outputTokens;
-            job.updatedAt = nowIso();
-            await this._persist(job);
-          } catch (error) {
-            if (job.cancelRequested) {
-              await this._finish(job, 'cancelled', null);
-              return;
-            }
-            console.warn(
-              `[对话 ${job.id}] 长期记忆整理失败，将在后续轮次重试（不影响本场继续）：${error.message}`,
-            );
-          }
-          job.activity = null;
-          this._emitStatus(job);
-        }
-      }
     }
 
     if (job.status === 'running') await this._finish(job, 'completed', null);
   }
 
-  async _summarize(job, through, api, signal) {
-    const chunk = job.messages.slice(job.memory.through, through);
-    const transcript = chunk.map((message) => `${message.name}：${message.content}`).join('\n\n');
-    const system = [
-      '你是一名严谨的剧本记录员，负责为一场双人角色扮演维护“长期记忆”。',
-      '请把【已有长期记忆】与【新增对话】合并成一份更新后的完整记忆，供两位角色在后续演出中参考。',
-      '要求：',
-      '- 只记录已经发生的事实：关键事件、地点变化、关系进展、承诺与约定、秘密与误会、未解决的悬念、重要物品及情绪走向。',
-      '- 使用第三人称与简体中文，用角色名指代人物；不要编造、猜测、评价或续写剧情。',
-      '- 保留已有记忆中仍然有效的信息，删除已被推翻或已解决且不再重要的内容。',
-      '- 输出 1–3 段或若干短条目，控制在 700 字以内；不要写“好的”或任何标题。',
-    ].join('\n');
-    const user = [
-      `【场景】\n${job.scenario}`,
-      `【角色】\n${job.characters.map((character) => character.name).join('、')}`,
-      `【已有长期记忆】\n${job.memory.summary || '（暂无）'}`,
-      `【新增对话】\n${transcript}`,
-      '请输出合并后的完整长期记忆。',
-    ].join('\n\n');
+  async _compressContext(job, speaker, other, api) {
+    let announced = false;
+    for (let pass = 0; pass < MAX_COMPRESSION_PASSES; pass += 1) {
+      if (job.cancelRequested) return job;
+      const budget = promptTokenBudget(job.settings);
+      if (budget <= 0) break;
+      const system = buildCharacterSystemPrompt(job, speaker, other);
+      const fullMessages = buildDialogueMessages(job, speaker, other, {
+        start: job.memory.through,
+      });
+      if (estimatePromptTokens(system, fullMessages) <= budget) break;
+
+      const availableHistory = budget - estimateTokens(system) - REQUEST_OVERHEAD_TOKENS;
+      if (availableHistory <= 0) break;
+      const cut = findCompressionCut(job, availableHistory);
+      if (cut <= job.memory.through) break;
+      const summaryBudget = inputTokenBudget(
+        job.settings.contextWindow,
+        summaryTokenLimit(job.settings),
+      );
+      const end = chooseSummaryEnd(job, cut, summaryBudget);
+      if (end <= job.memory.through) break;
+
+      if (!announced) {
+        announced = true;
+        job.activity = '正在整理长期记忆…';
+        this._emitStatus(job);
+      }
+      try {
+        const summaryResult = await this._summarize(job, end, api, job._abort?.signal);
+        if (job.cancelRequested) return job;
+        job.memory.summary = summaryResult.text;
+        job.memory.through = end;
+        job.usage.calls += 1;
+        job.usage.inputTokens += summaryResult.usage.inputTokens;
+        job.usage.outputTokens += summaryResult.usage.outputTokens;
+        job.updatedAt = nowIso();
+        await this._persist(job);
+        this._emitStatus(job);
+      } catch (error) {
+        if (job.cancelRequested || error?.cancelled) throw error;
+        console.warn(
+          `[对话 ${job.id}] 自动压缩失败，将在后续轮次重试（本次继续前会按预算裁剪）：${error.message}`,
+        );
+        break;
+      }
+    }
+    if (announced) {
+      job.activity = null;
+      this._emitStatus(job);
+    }
+    return job;
+  }
+
+  async _summarize(job, end, api, signal) {
+    const system = summarySystemPrompt();
+    const user = summaryUserPrompt(job, end);
     const result = await callModel({
       ...api,
       system,
       messages: [{ role: 'user', content: user }],
       temperature: 0.2,
-      maxTokens: Math.min(1000, Math.max(256, job.settings.maxTokens)),
+      maxTokens: summaryTokenLimit(job.settings),
       signal,
     });
     const text = cleanMemorySummary(result.text);
