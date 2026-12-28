@@ -326,5 +326,6 @@
   "模型接口：{format} · {model}": "Modelo API: {format} · {model}",
   "对话 ID：{id}": "ID de conversación: {id}",
   "导出时间：{time}": "Hora de exportación: {time}",
-  "（尚无发言）": "(Nadie ha hablado todavía)"
+  "（尚无发言）": "(Nadie ha hablado todavía)",
+  "自定义…": "Personalizado…"
 }

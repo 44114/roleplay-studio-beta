@@ -37,6 +37,7 @@ const MAX_SCENARIO_CHARS = 6_000;
 const MIN_ROUNDS = 1;
 const MAX_ROUNDS = 10_000;
 const MAX_ROUNDS_TEXT = '10000';
+const CONTEXT_PRESETS = Object.freeze([8, 16, 32, 40, 64, 100, 128, 200]);
 const USERNAME_RE = /^[\p{L}\p{N}_.-]{2,24}$/u;
 const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const REDUCED_MOTION = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -546,13 +547,15 @@ async function enterApp() {
   $('scenario-count').textContent = `0 / ${MAX_SCENARIO_CHARS}`;
   $('temperature').value = '0.9';
   $('max-tokens').value = '800';
-  $('context-messages').value = '40';
+  renderContextWindowOptions();
+  setContextWindowValue('40');
   $('memory-summary').checked = true;
   hideError($('start-error'));
   clearInvalid($('rounds'));
   clearInvalid($('scenario'));
   clearInvalid($('temperature'));
   clearInvalid($('max-tokens'));
+  clearInvalid($('context-preset'));
   clearInvalid($('context-messages'));
   $('activity-line').replaceChildren();
   $('messages').replaceChildren();
@@ -1445,11 +1448,56 @@ function showStartError(message, field = null) {
   showFormError($('start-error'), message, field, { focus: Boolean(field) });
 }
 
+function renderContextWindowOptions() {
+  const select = $('context-preset');
+  if (!select) return;
+  const current = select.value;
+  const options = CONTEXT_PRESETS.map((value) => {
+    const option = document.createElement('option');
+    option.value = String(value);
+    option.textContent = t('{count} 条发言', { count: value });
+    return option;
+  });
+  const custom = document.createElement('option');
+  custom.value = 'custom';
+  custom.textContent = t('自定义…');
+  options.push(custom);
+  select.replaceChildren(...options);
+  if (Array.from(select.options).some((option) => option.value === current)) {
+    select.value = current;
+  }
+}
+
+function setContextWindowValue(value) {
+  const select = $('context-preset');
+  const customWrap = $('context-custom-wrap');
+  const customInput = $('context-messages');
+  if (!select || !customWrap || !customInput) return;
+  const numeric = Number(value);
+  const isPreset = CONTEXT_PRESETS.includes(numeric);
+  select.value = isPreset ? String(numeric) : 'custom';
+  customInput.value = Number.isFinite(numeric) ? String(numeric) : '40';
+  customWrap.hidden = isPreset;
+}
+
+function handleContextPresetChange() {
+  const select = $('context-preset');
+  if (!select) return;
+  const isCustom = select.value === 'custom';
+  $('context-custom-wrap').hidden = !isCustom;
+  clearInvalid(select);
+  clearInvalid($('context-messages'));
+  hideError($('start-error'));
+  if (!isCustom) $('context-messages').value = select.value;
+  if (isCustom) $('context-messages').focus();
+}
+
 function readDialogueForm() {
   clearInvalid($('rounds'));
   clearInvalid($('scenario'));
   clearInvalid($('temperature'));
   clearInvalid($('max-tokens'));
+  clearInvalid($('context-preset'));
   clearInvalid($('context-messages'));
   hideError($('start-error'));
 
@@ -1483,9 +1531,13 @@ function readDialogueForm() {
     showStartError(t('单条回复上限需为 64 到 8192 之间的整数。'), $('max-tokens'));
     return null;
   }
-  const contextMessages = Number($('context-messages').value);
+  const contextPreset = $('context-preset').value;
+  const contextField = contextPreset === 'custom' ? $('context-messages') : $('context-preset');
+  const contextMessages = contextPreset === 'custom'
+    ? Number($('context-messages').value)
+    : Number(contextPreset);
   if (!Number.isInteger(contextMessages) || contextMessages < 8 || contextMessages > 200) {
-    showStartError(t('上下文窗口需为 8 到 200 之间的整数。'), $('context-messages'));
+    showStartError(t('上下文窗口需为 8 到 200 之间的整数。'), contextField);
     return null;
   }
 
@@ -2648,13 +2700,14 @@ function bindStaticEvents() {
   const newScene = document.querySelector('.new-scene');
   const handleDialogueFormEdit = (event) => {
     const target = event.target;
-    if (!target?.matches?.('input, textarea')) return;
+    if (!target?.matches?.('input, select, textarea')) return;
     clearInvalid(target);
     hideError($('start-error'));
     if (target.id === 'scenario') updateScenarioCount();
   };
   newScene.addEventListener('input', handleDialogueFormEdit);
   newScene.addEventListener('change', handleDialogueFormEdit);
+  $('context-preset').addEventListener('change', handleContextPresetChange);
 
   $('history-list').addEventListener('click', (event) => {
     const remove = event.target.closest('.history-delete');

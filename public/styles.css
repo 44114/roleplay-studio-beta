@@ -916,6 +916,10 @@ input[type="number"] {
   pointer-events: none;
 }
 
+.context-custom {
+  margin-top: 0.55rem;
+}
+
 .char-count {
   flex: none;
   color: var(--muted);

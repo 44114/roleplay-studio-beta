@@ -459,8 +459,9 @@
                   </div>
                 </div>
                 <div class="field">
-                  <label class="field-label" for="context-messages" data-i18n>上下文窗口</label>
-                  <div class="number-wrap number-wrap--small">
+                  <label class="field-label" for="context-preset" data-i18n>上下文窗口</label>
+                  <select id="context-preset" aria-controls="context-custom-wrap"></select>
+                  <div class="number-wrap number-wrap--small context-custom" id="context-custom-wrap" hidden>
                     <input
                       id="context-messages"
                       type="number"
@@ -468,8 +469,10 @@
                       max="200"
                       step="1"
                       value="40"
-                        inputmode="numeric"
-                      />
+                      inputmode="numeric"
+                      aria-label="上下文窗口"
+                      data-i18n-aria-label="上下文窗口"
+                    />
                     <span class="number-unit" data-i18n>条发言</span>
                   </div>
                 </div>
